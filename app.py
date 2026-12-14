@@ -12,31 +12,35 @@ from aiosmtpd.smtp import AuthResult, LoginPassword
 
 
 class ForwardingHandler:
-    def __init__(self, relay_host, relay_port, relay_user, relay_pass, relay_from):
+    def __init__(self, relay_host, relay_port, relay_user, relay_pass):
         self.relay_host = relay_host
         self.relay_port = relay_port
         self.relay_user = relay_user
         self.relay_pass = relay_pass
-        self.relay_from = relay_from
 
     async def handle_DATA(self, server, session, envelope):
         print("== Got new e-mail ==")
         print("From:", envelope.mail_from)
         print("To:", envelope.rcpt_tos)
 
-
         incoming_msg = message_from_bytes(envelope.content)
 
-        if "From" in incoming_msg:
-            incoming_msg.replace_header("From", self.relay_from)
-        else:
-            incoming_msg["From"] = self.relay_from
+        # Extract address from the message's From header, fallback to SMTP envelope sender
+        _, header_from = parseaddr(incoming_msg.get("From", ""))
+        sender_addr = header_from or envelope.mail_from
+
+        if not sender_addr or "@" not in sender_addr:
+            print(f"Rejected: invalid sender address ({sender_addr!r})")
+            return "501 5.1.7 Sender address must contain a domain"
+
+        if "From" not in incoming_msg:
+            incoming_msg["From"] = sender_addr
 
         if "To" not in incoming_msg:
             incoming_msg["To"] = ", ".join(envelope.rcpt_tos)
 
         try:
-            await asyncio.to_thread(self.forward, incoming_msg, envelope.rcpt_tos)
+            await asyncio.to_thread(self.forward, incoming_msg, sender_addr, envelope.rcpt_tos)
             print("E-mail successfully forwarded")
 
         except Exception as e:
@@ -45,11 +49,11 @@ class ForwardingHandler:
 
         return "250 Message accepted for delivery"
 
-    def forward(self, msg, rcpt_tos):
+    def forward(self, msg, from_addr, rcpt_tos):
         with smtplib.SMTP(self.relay_host, self.relay_port, timeout=30) as smtp:
             smtp.starttls(context=ssl.create_default_context())
             smtp.login(self.relay_user, self.relay_pass)
-            smtp.send_message(msg, from_addr=self.relay_from, to_addrs=rcpt_tos)
+            smtp.send_message(msg, from_addr=from_addr, to_addrs=rcpt_tos)
 
 
 def to_bytes(value):
@@ -88,7 +92,7 @@ def main():
     listen_host = "0.0.0.0"
     listen_port = 25
 
-    handler = ForwardingHandler(relay_host, relay_port, relay_user, relay_pass, relay_from)
+    handler = ForwardingHandler(relay_host, relay_port, relay_user, relay_pass)
     controller = Controller(
         handler,
         hostname=listen_host,
