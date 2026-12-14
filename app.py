@@ -83,7 +83,7 @@ def main():
     relay_port = int(os.getenv("RELAY_PORT", "587"))
     relay_user = os.getenv("RELAY_USER")
     relay_pass = os.getenv("RELAY_PASS")
-    relay_from = os.getenv("RELAY_USER")
+    relay_from = os.getenv("RELAY_FROM")
 
     listen_host = "0.0.0.0"
     listen_port = 25
