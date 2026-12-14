@@ -6,6 +6,8 @@ import smtplib
 
 from email.message import EmailMessage
 from email import message_from_bytes
+from email.utils import parseaddr
+
 
 from aiosmtpd.controller import Controller
 from aiosmtpd.smtp import AuthResult, LoginPassword
